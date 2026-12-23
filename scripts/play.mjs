@@ -2,7 +2,7 @@
 // whose page is fed made-up movements. Needs the built page served, the
 // relay running, and playwright-core:
 //
-//   PLAYWRIGHT=/path/to/playwright-core node scripts/play.mjs OUT [webgpu|webgl2] [land|break]
+//   PLAYWRIGHT=/path/to/playwright-core node scripts/play.mjs OUT [webgpu|webgl2] [land|break|keys|record]
 //
 // PAGE and RELAY say where those are.
 import { createRequire } from "node:module";
@@ -61,6 +61,57 @@ await tv.waitForFunction(() => window.pairedAt);
 const room = await tv.evaluate(() => new URL(window.pairedAt).pathname.split("/").pop());
 await tv.waitForTimeout(600);
 await shoot("1-menu");
+// A browser is silent until a key or a click.
+await tv.keyboard.press("Enter");
+await tv.waitForTimeout(200);
+check((await text("hush")) === "", "a key lets it sound");
+
+const track = () =>
+  tv.evaluate(() => {
+    const of = (id, name) => Number(document.getElementById(id).style.getPropertyValue(name) || 0);
+    return {
+      fish: of("track", "--fish"),
+      rod: of("track", "--rod"),
+      force: of("force", "--at"),
+      depth: of("depth", "--at"),
+    };
+  });
+const finish = async () => {
+  check(wrong.length === 0, `nothing went wrong on either page ${wrong.slice(0, 5).join(" | ")}`);
+  // Chrome with a GPU can hang on its way out.
+  await Promise.race([browser.close(), new Promise((done) => setTimeout(done, 3000))]);
+  process.exit();
+};
+
+if (part === "keys") {
+  await tv.click('[data-do="keys"]');
+  check((await until(["fishing"], 4)) === "fishing", "the keyboard button starts it");
+  await tv.keyboard.press("ArrowUp");
+  check((await until(["hooked"], 30)) === "hooked", "Up casts, and a fish takes it");
+  await tv.keyboard.press("Escape");
+  check((await until(["paused"], 2)) === "paused", "Escape pauses");
+  await tv.keyboard.press("Enter");
+  check((await until(["hooked"], 2)) === "hooked", "Enter goes on");
+  const down = {};
+  const hold = async (key, on) => {
+    if (!!down[key] === on) return;
+    down[key] = on;
+    await tv.keyboard[on ? "down" : "up"](key);
+  };
+  let pulled = 0;
+  const ended = await until(["landed", "broke"], 90, async () => {
+    const t = await track();
+    await hold("ArrowRight", t.fish - t.rod > 0.08);
+    await hold("ArrowLeft", t.rod - t.fish > 0.08);
+    await hold("Space", t.force < 0.62);
+    if (Date.now() - pulled > 1500 && (t.force < 0.4 || t.force > 0.8)) {
+      pulled = Date.now();
+      await tv.keyboard.press(t.force < 0.4 ? "ArrowDown" : "ArrowUp");
+    }
+  });
+  check(ended === "landed", `Left, Right, Space, Down and Up land it (${await text("title")}; ${await text("line")})`);
+  await finish();
+}
 
 const phone = await (
   await browser.newContext({ viewport: { width: 390, height: 760 }, hasTouch: true, isMobile: true })
@@ -104,6 +155,34 @@ const pair = async () => {
 await pair();
 check(true, "the phone pairs and aims");
 await phone.screenshot({ path: `${out}/${mode}-${part}-phone-start.png` });
+if (part === "record") {
+  const saved = tv.waitForEvent("download", { timeout: 100000 });
+  await phone.click("#record");
+  check((await until(["record"], 3)) === "record", "Record moves asks for each movement");
+  let last = "";
+  let done = false;
+  const act = (async () => {
+    while (!done) {
+      const asked = `${await text("title")}/${await text("line")}`;
+      const fresh = asked !== last;
+      last = asked;
+      if (fresh) {
+        const circles = asked.startsWith("Reel") ? (asked.includes("faster") ? 1.8 : 1) : 0;
+        await hand({ circles, goal: 40 });
+        await tv.waitForTimeout(700);
+        if (/^(Cast|Give)/.test(asked)) await flick(-48);
+        if (asked.startsWith("Pull")) await flick(46);
+      }
+      if (/point left|side to side/.test(asked)) await hand({ goal: Math.sin(Date.now() / 800) > 0 ? 60 : 20 });
+      await tv.waitForTimeout(80);
+    }
+  })();
+  await (await saved).saveAs(`${out}/moves.csv`);
+  done = true;
+  await act;
+  check(true, "and saves them");
+  await finish();
+}
 // The lightest rod, for the line that is to break.
 if (part === "break") await phone.click('[data-rod="0"]');
 await phone.click("#start");
@@ -126,11 +205,6 @@ await shoot("3-hooked");
 await phone.screenshot({ path: `${out}/${mode}-${part}-phone-hooked.png` });
 
 if (part === "land") {
-  const track = () =>
-    tv.evaluate(() => {
-      const of = (id, name) => Number(document.getElementById(id).style.getPropertyValue(name) || 0);
-      return { fish: of("track", "--fish"), rod: of("track", "--rod"), force: of("force", "--at"), depth: of("depth", "--at") };
-    });
   let pulled = 0;
   let reeled = false;
   let gap = [];
@@ -198,7 +272,4 @@ if (part === "land") {
   await shoot("7-broke");
 }
 console.log(`     ${await text("perf")}`);
-check(wrong.length === 0, `nothing went wrong on either page ${wrong.slice(0, 5).join(" | ")}`);
-// Chrome with a GPU can hang on its way out.
-await Promise.race([browser.close(), new Promise((done) => setTimeout(done, 3000))]);
-process.exit();
+await finish();

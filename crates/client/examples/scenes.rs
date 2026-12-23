@@ -81,7 +81,7 @@ fn main() {
         run(
             &mut s,
             120.0,
-            |p| !matches!(p, Phase::Hooked(f) if f.depth > 0.9),
+            |p| !matches!(p, Phase::Hooked(f) if f.depth > 1.5),
         );
         shoot(&format!("5-near-{name}"), &s);
         run(&mut s, 120.0, |p| !matches!(p, Phase::Hooked(_)));

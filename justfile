@@ -43,6 +43,8 @@ tally:
 play mode="webgpu":
     CHANNEL=chrome node scripts/play.mjs target/play {{mode}} land
     CHANNEL=chrome node scripts/play.mjs target/play {{mode}} break
+    CHANNEL=chrome node scripts/play.mjs target/play {{mode}} keys
+    CHANNEL=chrome node scripts/play.mjs target/play {{mode}} record
 
 # What the game makes of movements recorded with "Record moves" on the phone.
 flicks file:

@@ -20,8 +20,8 @@ Bring the fish to the surface to land it. Past the rod's breaking force, the
 line goes and the fish with it. Turn the iPhone's ringer on: a web page can't
 make an iPhone buzz, so bites and strain are heard.
 
-Without a phone: arrows or WASD to point, pull (down) and give or cast (up),
-Space to reel, 1 to 3 for a rod, Escape to pause.
+Without a phone, click **Play with a keyboard** or press K: arrows or WASD to point, pull (down) and give or cast (up),
+Space to reel, 1 to 3 for a rod, Escape to pause, Enter to go on.
 
 `?quality=low`, `medium` or `high` fixes how much is drawn, which otherwise
 follows the frame rate. `?perf` shows it.

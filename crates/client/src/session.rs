@@ -379,7 +379,7 @@ impl Session {
                 at: self.fish_at(&sea),
                 yaw: -f.facing(),
                 // Broader than it is, as ripples smear it.
-                length: f.length().max(0.7) * 1.5,
+                length: f.length().max(0.85) * 1.8,
             });
         sea.rings.clone_from(&self.spray.rings);
         sea
