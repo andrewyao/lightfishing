@@ -1,0 +1,10 @@
+{
+  "title": "Light Fishing",
+  "built": "December 2026",
+  "description": "First-person sea fishing on a big screen, with your iPhone as the rod. Flick to cast, circle to reel, and bring the fish up before the line breaks. No phone? Play with a keyboard.",
+  "github": "https://github.com/andrewyao/lightfishing",
+  "open": {
+    "href": "/fishing/",
+    "label": "Open lightfishing"
+  }
+}
