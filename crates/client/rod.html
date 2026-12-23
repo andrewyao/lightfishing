@@ -1,0 +1,297 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <title>Light Fishing Rod</title>
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M3 16c6-9 15-9 20-1l6-5v12l-6-5c-5 8-14 8-20-1z' fill='%23f0a94a'/></svg>" />
+    <style>
+      :root { --ink: #fff6e6; --muted: rgba(255, 246, 230, 0.72); --gold: #ffc46b; --red: #ff5a42; --sea: #14233a; }
+      html, body { margin: 0; height: 100%; background: var(--sea); color: var(--ink); font: 500 17px/1.4 ui-rounded, "SF Pro Rounded", system-ui, sans-serif; touch-action: manipulation; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+      body { display: flex; flex-direction: column; gap: 14px; box-sizing: border-box; padding: max(28px, env(safe-area-inset-top)) 18px max(22px, env(safe-area-inset-bottom)); text-align: center; background: color-mix(in srgb, var(--red) calc(var(--strain, 0) * 100%), var(--sea)); transition: background 0.2s; }
+      h1 { margin: 0; font-size: 19px; color: var(--gold); }
+      #middle { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 12px; }
+      #say { font-size: 30px; line-height: 1.15; font-weight: 800; text-wrap: balance; }
+      #how { color: var(--muted); margin: 0; text-wrap: pretty; }
+      #link { font-size: 14px; color: var(--muted); }
+      #link.off { color: var(--red); }
+      button { font: inherit; font-size: 22px; font-weight: 800; padding: 21px; border-radius: 18px; border: 2px solid transparent; background: var(--gold); color: #241604; }
+      button.quiet { background: rgba(255,255,255,0.09); color: var(--ink); font-size: 16px; padding: 13px; }
+      #rods { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+      #rods button { padding: 12px 4px; }
+      #rods button[aria-pressed="true"] { border-color: var(--gold); color: var(--gold); }
+      #rods small { display: block; font-weight: 500; color: var(--muted); }
+      .row { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 8px; }
+      #sleepy { font-size: 14px; color: var(--red); }
+      .hidden { display: none !important; }
+      body.flash { animation: flash 0.5s ease-out; }
+      body.alarm { animation: flash 0.22s ease-out 4; }
+      @keyframes flash { from { background: var(--gold); } }
+    </style>
+  </head>
+  <body>
+    <h1>Light Fishing</h1>
+    <div id="middle">
+      <div id="say">This phone is your rod</div>
+      <p id="how">Hold it tight by its lower half, screen up, its top pointing where the rod would. Turn the ringer on to hear the reel and the bites.</p>
+    </div>
+    <div id="rods" class="hidden">
+      <button class="quiet" data-rod="0">Light<small>55 N</small></button>
+      <button class="quiet" data-rod="1">Boat<small>122 N</small></button>
+      <button class="quiet" data-rod="2">Big game<small>245 N</small></button>
+    </div>
+    <button id="allow">Pick up the rod</button>
+    <button id="aim" class="hidden">Aim</button>
+    <button id="start" class="hidden">Go fishing</button>
+    <button id="again" class="hidden">Cast again</button>
+    <div id="more" class="row hidden">
+      <button id="centre" class="quiet">Re-centre</button>
+      <button id="pause" class="quiet">Pause</button>
+      <button id="record" class="quiet">Record moves</button>
+    </div>
+    <div id="link"></div>
+    <div id="sleepy" class="hidden">This phone may lock by itself. Set Auto-Lock to Never while you play, and turn off Low Power Mode.</div>
+    <script>
+      // The phone as the rod: says how it is held and pushed, about sixty
+      // times a second, to the game through the pairing relay. The game
+      // reads the movements (crates/client/src/phone.rs); this page only
+      // reports them, and shows and plays what the game says.
+      const params = new URLSearchParams(location.hash.slice(1));
+      const room = params.get("room") ?? "";
+      const relay = params.get("relay") ?? new URL("pair/", location.href).href.replace(/^http/, "ws");
+      const $ = (id) => document.getElementById(id);
+      const link = (text, how) => { $("link").textContent = text; $("link").className = how ?? ""; };
+      const see = (id, on) => $(id).classList.toggle("hidden", !on);
+
+      let socket = null;
+      let tries = 0;
+      let batch = [];
+      // Which loading of this page it is: the game asks a new one to aim.
+      const page = Math.random();
+      const here = () => send({ page });
+
+      // Straight to the game, when both are on one network: far quicker than
+      // by way of the relay, which still carries the rest.
+      let peer = null;
+      let direct = null;
+
+      function undirect() {
+        peer?.close();
+        peer = direct = null;
+      }
+
+      async function answer(offer) {
+        undirect();
+        if (!("RTCPeerConnection" in window)) return;
+        const mine = peer = new RTCPeerConnection();
+        mine.ondatachannel = ({ channel }) => {
+          channel.onopen = () => { if (peer === mine) direct = channel; };
+          channel.onclose = () => { if (direct === channel) direct = null; };
+          channel.onmessage = heard;
+        };
+        mine.onicegatheringstatechange = () => {
+          if (mine.iceGatheringState === "complete" && mine.localDescription) send({ answer: mine.localDescription.sdp });
+        };
+        try {
+          await mine.setRemoteDescription({ type: "offer", sdp: offer });
+          await mine.setLocalDescription(await mine.createAnswer());
+        } catch { if (peer === mine) undirect(); }
+      }
+
+      // The quickest way there is.
+      function quick(message) {
+        if (direct?.readyState === "open") direct.send(JSON.stringify(message));
+        else send(message);
+      }
+
+      function send(message) {
+        if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
+      }
+
+      function heard(e) {
+        let m;
+        try { m = JSON.parse(e.data); } catch { return; }
+        // Out of sight, the page hears pings but not the sensors.
+        if ("ping" in m && !document.hidden) quick({ pong: m.ping });
+        return m;
+      }
+
+      function connect() {
+        link("Connecting…");
+        socket = new WebSocket(`${relay.replace(/\/?$/, "/")}${room}?role=rod`);
+        socket.onopen = () => { tries = 0; link("Waiting for the game…"); here(); };
+        socket.onmessage = (e) => {
+          const m = heard(e);
+          if (!m) return;
+          if (typeof m.offer === "string") answer(m.offer);
+          if (m.undirect) undirect();
+          if (m.peer === "joined") { link("Connected"); here(); }
+          if (m.peer === "left") link("The game has gone. Is its page still open?", "off");
+          if (m.show) show(m.show);
+          if (typeof m.cue === "string") cue(m.cue);
+          if (typeof m.strain === "number") strain(m.strain);
+        };
+        socket.onclose = (e) => {
+          if (e.code === 4000) { link("This rod was picked up on another page.", "off"); return; }
+          link("Lost the game. Reconnecting…", "off");
+          tries += 1;
+          setTimeout(connect, Math.min(500 * 2 ** tries, 8000));
+        };
+      }
+
+      const DOING = { ready: "Ready to cast", casting: "Casting…", waiting: "Waiting for a bite", hooked: "Fish on!", landed: "Landed!", broke: "The line broke" };
+
+      function show(s) {
+        const over = s.phase === "landed" || s.phase === "broke";
+        see("aim", !s.aimed);
+        see("start", s.aimed && !s.playing);
+        see("again", s.playing && over);
+        see("rods", s.aimed && (!s.playing || over || s.phase === "ready"));
+        see("more", s.aimed);
+        see("pause", s.playing);
+        see("record", !s.playing);
+        $("start").textContent = s.begun ? "Carry on" : "Go fishing";
+        for (const b of $("rods").children) b.setAttribute("aria-pressed", Number(b.dataset.rod) === s.rod);
+        if (s.phase !== "hooked") strain(0);
+        if (!s.aimed) {
+          $("say").textContent = "Point the top of the phone at the screen";
+          $("how").textContent = "Hold it level, then tap Aim.";
+        } else if (s.playing || s.line.startsWith("Recording")) {
+          $("say").textContent = s.title || DOING[s.phase];
+          $("how").textContent = s.line;
+        } else {
+          $("say").textContent = s.begun ? "Paused" : "Choose a rod";
+          $("how").textContent = "Flick forward to cast. Follow the fish, circle to reel, flick toward you to pull it up, and flick away to give it line.";
+        }
+      }
+
+      const strain = (n) => document.body.style.setProperty("--strain", Math.max(0, Math.min(1, (n - 0.45) / 0.55)) * 0.85);
+
+      // Sound stands in for the buzz an iPhone won't make for a web page.
+      let audio = null;
+      let hiss = null;
+      function wake() {
+        audio ??= new (window.AudioContext ?? window.webkitAudioContext)();
+        audio.resume();
+        if (hiss) return;
+        hiss = audio.createBuffer(1, audio.sampleRate, audio.sampleRate);
+        const data = hiss.getChannelData(0);
+        for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+      }
+      // [what, from Hz, to Hz, starts, lasts, how loud]
+      const SOUNDS = {
+        click: [["noise", 3200, 3200, 0, 0.022, 0.5], ["square", 1900, 1300, 0, 0.016, 0.12]],
+        cast: [["noise", 900, 3000, 0, 0.35, 0.5]],
+        nibble: [["sine", 600, 420, 0, 0.09, 0.6], ["sine", 600, 420, 0.15, 0.09, 0.5]],
+        hooked: [["square", 880, 880, 0, 0.11, 0.35], ["square", 1175, 1175, 0.14, 0.11, 0.35], ["square", 880, 880, 0.28, 0.11, 0.35], ["square", 1175, 1175, 0.42, 0.2, 0.35]],
+        pull: [["noise", 700, 300, 0, 0.18, 0.4]],
+        give: [["noise", 2600, 1200, 0, 0.7, 0.45], ["square", 150, 90, 0, 0.7, 0.08]],
+        run: [["noise", 2200, 2600, 0, 0.45, 0.3]],
+        strain: [["sawtooth", 330, 400, 0, 0.16, 0.22], ["sawtooth", 330, 420, 0.2, 0.16, 0.22]],
+        landed: [["triangle", 523, 523, 0, 0.2, 0.5], ["triangle", 659, 659, 0.14, 0.2, 0.5], ["triangle", 784, 784, 0.28, 0.2, 0.5], ["triangle", 1047, 1047, 0.42, 0.6, 0.5]],
+        broke: [["noise", 5000, 800, 0, 0.12, 1], ["triangle", 330, 160, 0.1, 0.7, 0.5]],
+      };
+      function cue(name) {
+        const flash = { hooked: "alarm", landed: "alarm", nibble: "flash", broke: "flash" }[name];
+        if (flash) {
+          document.body.classList.remove("flash", "alarm");
+          void document.body.offsetWidth;
+          document.body.classList.add(flash);
+        }
+        navigator.vibrate?.({ hooked: [90, 50, 90], broke: 300, landed: [60, 40, 60], strain: 40, nibble: 30, click: 5 }[name] ?? 0);
+        if (audio?.state !== "running") return;
+        for (const [what, from, to, starts, lasts, loud] of SOUNDS[name] ?? []) {
+          const at = audio.currentTime + starts;
+          const gain = audio.createGain();
+          gain.gain.setValueAtTime(loud, at);
+          gain.gain.exponentialRampToValueAtTime(0.001, at + lasts);
+          gain.connect(audio.destination);
+          let source;
+          if (what === "noise") {
+            source = audio.createBufferSource();
+            source.buffer = hiss;
+            const band = audio.createBiquadFilter();
+            band.type = "bandpass";
+            band.frequency.setValueAtTime(from, at);
+            band.frequency.linearRampToValueAtTime(to, at + lasts);
+            source.connect(band).connect(gain);
+          } else {
+            source = audio.createOscillator();
+            source.type = what;
+            source.frequency.setValueAtTime(from, at);
+            source.frequency.exponentialRampToValueAtTime(to, at + lasts);
+            source.connect(gain);
+          }
+          source.start(at);
+          source.stop(at + lasts);
+        }
+      }
+
+      const round = (n, by) => Math.round((n ?? 0) * by) / by;
+      let pushed = [0, 0, 0];
+      function moved(e) {
+        const a = e.acceleration;
+        if (a) pushed = [round(a.x, 100), round(a.y, 100), round(a.z, 100)];
+      }
+      function turned(e) {
+        if (e.alpha === null || e.beta === null) return;
+        batch.push([round(e.timeStamp / 1000, 1e4), round(e.alpha, 100), round(e.beta, 100), round(e.gamma, 100), ...pushed]);
+        if (batch.length >= (direct?.readyState === "open" ? 1 : 2)) {
+          quick({ r: batch });
+          batch = [];
+        }
+      }
+
+      // Keeps the screen on, and says so if it can't be kept.
+      let lock = null;
+      async function awake() {
+        if (lock && !lock.released) return;
+        try { lock = await navigator.wakeLock.request("screen"); } catch { lock = null; }
+        see("sleepy", lock === null && !document.hidden);
+      }
+      // A browser may only allow it straight after a touch.
+      document.addEventListener("click", () => { if (socket) { awake(); wake(); } });
+      // The browser lets the screen sleep again once the page is hidden.
+      document.addEventListener("visibilitychange", () => {
+        if (!document.hidden && socket) awake();
+      });
+
+      $("allow").onclick = async () => {
+        const say = (text) => { $("say").textContent = text; };
+        if (!room) return say("Scan the code on the game's screen to pair");
+        // iOS asks once, and only from a tap.
+        const asks = [window.DeviceMotionEvent, window.DeviceOrientationEvent]
+          .filter((kind) => typeof kind?.requestPermission === "function")
+          .map((kind) => kind.requestPermission());
+        const said = await Promise.all(asks).catch(() => ["denied"]);
+        if (said.some((s) => s !== "granted")) return say("Motion must be allowed: reload this page and tap Allow");
+        if (!("DeviceOrientationEvent" in window)) return say("This phone can't tell which way it points");
+        window.addEventListener("devicemotion", moved);
+        window.addEventListener("deviceorientation", turned);
+        awake();
+        wake();
+        connect();
+        see("allow", false);
+        $("say").textContent = "Finding the game…";
+      };
+
+      const tap = (id, message) => {
+        $(id).onclick = () => {
+          // Aimed where it points now: the latest reading goes first, and
+          // the same way round.
+          if (batch.length) send({ r: batch });
+          batch = [];
+          send(message);
+        };
+      };
+      tap("aim", { do: "aim" });
+      tap("centre", { do: "aim" });
+      tap("start", { do: "start" });
+      tap("pause", { do: "pause" });
+      tap("again", { do: "again" });
+      tap("record", { do: "record" });
+      for (const b of $("rods").children) b.onclick = () => send({ rod: Number(b.dataset.rod) });
+    </script>
+  </body>
+</html>

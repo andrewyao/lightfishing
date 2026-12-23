@@ -3,6 +3,7 @@
 
 pub mod boat;
 pub mod frame;
+pub mod pace;
 pub mod phone;
 pub mod record;
 pub mod sea;

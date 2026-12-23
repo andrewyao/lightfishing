@@ -52,6 +52,8 @@ const SPOOKED: f32 = 1.4;
 const BEATEN: f32 = 0.3;
 /// It is up once it is this near the surface, in metres.
 const UP: f32 = 0.08;
+/// About how far out a fish drawn all the way up is, in metres.
+const BY_BOAT: f32 = 6.0;
 /// Seconds a pull on the rod takes to die away, and line given to run out.
 const PULLED: f32 = 0.35;
 const GIVEN: f32 = 1.1;
@@ -238,7 +240,11 @@ impl Fight {
         let hoisted = drawn * (0.25 + 0.75 * self.depth / line) * 0.4;
         let sinking = down * (0.6 + 0.8 * self.given) - hoisted;
         self.sinking = toward(self.sinking, sinking - raised / dt, dt, 0.1);
-        self.depth = (self.depth + sinking * dt - raised).clamp(0.0, s.depth[1] * 1.6);
+        let was = self.depth;
+        self.depth = (was + sinking * dt - raised).clamp(0.0, s.depth[1] * 1.6);
+        // What brings it up brings it in: it breaks the surface by the boat.
+        let risen = (was - self.depth).max(0.0) / was.max(0.1);
+        self.out -= (self.out - BY_BOAT).max(0.0) * risen * 0.75;
 
         // Working against the rod tires it: most when the rod follows it and
         // it has the whole of the line to work against.

@@ -42,6 +42,14 @@ impl Quality {
             Quality::High => Some(Quality::Medium),
         }
     }
+
+    pub fn higher(self) -> Option<Quality> {
+        match self {
+            Quality::Low => Some(Quality::Medium),
+            Quality::Medium => Some(Quality::High),
+            Quality::High => None,
+        }
+    }
 }
 
 /// Degrees round from +X, metres long, metres high, how gathered, where in

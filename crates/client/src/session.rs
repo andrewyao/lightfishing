@@ -68,6 +68,8 @@ pub struct Session {
     /// Where it points, following `held` smoothly.
     heading: f32,
     look: Look,
+    /// How far the eye leans in to a fish coming up, 0 to 1.
+    pub leans: f32,
     /// The load the rod shows.
     load: f32,
     /// Seconds until the line may creak again, and until the next drip.
@@ -92,6 +94,7 @@ impl Session {
             toss: [0.0; 2],
             heading: 0.0,
             look: Look::default(),
+            leans: 0.0,
             load: 0.0,
             creaks: 0.0,
             drips: 0.0,
@@ -182,6 +185,12 @@ impl Session {
         };
         self.look.bearing += (to.bearing - self.look.bearing) * ease(0.38);
         self.look.up += (to.up - self.look.up) * ease(0.5);
+        let leans = match &self.game.phase {
+            Phase::Hooked(f) => smooth((SHADOWS + 0.5 - f.depth) / SHADOWS),
+            Phase::Landed(_) => 1.0 - smooth(self.game.since / LIFTS),
+            _ => 0.0,
+        };
+        self.leans += (leans - self.leans) * ease(0.6);
 
         // Where a fighting fish's line cuts the water it leaves a mark; near
         // the surface the fish itself does. A landed one drips.
@@ -369,7 +378,8 @@ impl Session {
             .map(|f| Shade {
                 at: self.fish_at(&sea),
                 yaw: -f.facing(),
-                length: f.length(),
+                // Broader than it is, as ripples smear it.
+                length: f.length().max(0.7) * 1.5,
             });
         sea.rings.clone_from(&self.spray.rings);
         sea

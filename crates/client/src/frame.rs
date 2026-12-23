@@ -13,8 +13,10 @@ use crate::sea;
 use crate::session::{Session, smooth};
 use crate::tackle::{self, Seen};
 
-/// The lens, in degrees from top to bottom.
+/// The lens, in degrees from top to bottom, and leaning in to a fish that
+/// comes up.
 const LENS: f32 = 54.0;
+const CLOSE: f32 = 33.0;
 
 /// Everything a frame draws.
 #[derive(Clone, Debug)]
@@ -62,7 +64,7 @@ pub fn build(s: &Session, size: [u32; 2]) -> (View, Scene) {
     let [feet, eye] = s.stands();
     let [look, up] = s.looks();
     let [w, h] = size.map(|n| n.max(1) as f32);
-    let lens = LENS.to_radians();
+    let lens = (LENS + (CLOSE - LENS) * s.leans).to_radians();
     let view = View {
         eye,
         view: view::look_to_mat4(eye, look, up),
