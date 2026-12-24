@@ -3,12 +3,11 @@ resolver = "3"
 members = ["crates/game", "crates/art", "crates/client"]
 
 [workspace.dependencies]
-# The shared renderer and audio. `just link` builds against a sibling
-# checkout of ../lightrender instead: until its `ocean` branch is pushed and
-# this rev moved on to it, only that builds.
-lightrender = { git = "https://github.com/andrewyao/lightrender", rev = "3c198e02baae722a69838b0edc1549683390ca76" }
-lightmath = { git = "https://github.com/andrewyao/lightrender", rev = "3c198e02baae722a69838b0edc1549683390ca76" }
-lightaudio = { git = "https://github.com/andrewyao/lightrender", rev = "3c198e02baae722a69838b0edc1549683390ca76" }
+# The shared renderer and audio, on its `ocean` branch. `just link` builds
+# against a sibling checkout of ../lightrender instead.
+lightrender = { git = "https://github.com/andrewyao/lightrender", rev = "bec3a76f64e4984738d25f251043ab319973c5c2" }
+lightmath = { git = "https://github.com/andrewyao/lightrender", rev = "bec3a76f64e4984738d25f251043ab319973c5c2" }
+lightaudio = { git = "https://github.com/andrewyao/lightrender", rev = "bec3a76f64e4984738d25f251043ab319973c5c2" }
 glam = "0.34"
 
 [workspace.package]

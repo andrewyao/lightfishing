@@ -36,11 +36,13 @@ Needs Rust, the `wasm32-unknown-unknown` target, [trunk](https://trunkrs.dev),
 [just](https://just.systems), and Node for the relay.
 
 ```sh
-just link       # build against ../lightrender
 just check      # everything a commit must pass
 just serve      # http://127.0.0.1:8080
 just relay-dev  # the pairing relay, in another terminal
 ```
+
+`just link` builds against a checkout of ../lightrender instead of the pinned
+one, and `just unlink` goes back.
 
 Then open `http://127.0.0.1:8080/?relay=ws://127.0.0.1:8787/pair/`. A real
 iPhone only gives its motion to an `https` page, so it needs the deployed site
