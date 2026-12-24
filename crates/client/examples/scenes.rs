@@ -45,8 +45,8 @@ fn main() {
         if only.as_ref().is_some_and(|o| !name.contains(o.as_str())) {
             return;
         }
-        let (view, scene) = frame::build(s, size);
-        off.set_ocean(Some(scene.ocean.clone()));
+        let (view, ocean, scene) = frame::build(s, size);
+        off.set_ocean(Some(ocean));
         let rgba = off.render(&view, &scene.draw());
         let path = out.join(format!("{name}.png"));
         write_png(&path, size, &rgba).expect("the PNG writes");

@@ -23,8 +23,12 @@ make an iPhone buzz, so bites and strain are heard.
 Without a phone, click **Play with a keyboard** or press K: arrows or WASD to point, pull (down) and give or cast (up),
 Space to reel, 1 to 3 for a rod, Escape to pause, Enter to go on.
 
-`?quality=low`, `medium` or `high` fixes how much is drawn, which otherwise
-follows the frame rate. `?perf` shows it.
+Quality adapts to frame rate. To lock it, use `?quality=low` (540p),
+`medium` (810p), `high` (1080p), or `ultra` (1440p). These are pixel
+budgets for a 16:9 screen. High and Ultra share the same ocean detail.
+Use `?perf&quality=high` to see median FPS, 95th-percentile frame time,
+resolution and triangle count. Compare with `?perf&quality=ultra` on the
+same screen to isolate the effect of resolution.
 
 ## Build
 

@@ -17,7 +17,7 @@ const STANDS: Vec3 = Vec3::new(0.0, 0.06, -0.25);
 /// angler's legs make up for, and a stomach is glad of it.
 const TAKES: f32 = 0.32;
 /// Seconds it takes a landed fish to come out of the water and hang.
-const LIFTS: f32 = 1.5;
+pub(crate) const LIFTS: f32 = 1.5;
 /// A fish this near the surface is drawn: its back may show.
 const SHOWS: f32 = 0.9;
 /// And this near, it is a dark shape under it.
@@ -174,9 +174,9 @@ impl Session {
                 // Down after a fish that comes near.
                 up: -(0.11 + 1.1 / f.out.max(4.0)).min(0.36),
             },
-            Phase::Landed(_) => Look {
+            Phase::Landed(c) => Look {
                 bearing: self.heading * 0.3,
-                up: -0.05,
+                up: -0.09 + (0.82 - c.length).clamp(-0.2, 0.5) * 0.38,
             },
             Phase::Broke(c) => Look {
                 bearing: c.bearing * 0.6,
@@ -187,7 +187,9 @@ impl Session {
         self.look.up += (to.up - self.look.up) * ease(0.5);
         let leans = match &self.game.phase {
             Phase::Hooked(f) => smooth((SHADOWS + 0.5 - f.depth) / SHADOWS),
-            Phase::Landed(_) => 1.0 - smooth(self.game.since / LIFTS),
+            Phase::Landed(c) => {
+                1.0 - smooth((c.length - 0.45) / 0.85) * smooth(self.game.since / LIFTS)
+            }
             _ => 0.0,
         };
         self.leans += (leans - self.leans) * ease(0.6);
@@ -346,16 +348,21 @@ impl Session {
     pub fn trophy(&self, c: &Catch, sea: &Ocean) -> (Vec3, Quat) {
         let t = self.game.since / LIFTS;
         let from = on_water(sea, c.bearing, c.out.min(9.0));
-        let hung = self.rod().tip() - Vec3::Y * (0.16 + c.length * 0.5);
+        let hook = self.rod().tip() - Vec3::Y * 0.16;
         let ease = smooth(t);
         let over = Vec3::Y * (1.0 + c.length * 0.4) * (4.0 * ease * (1.0 - ease));
         // Nose up, one side to the angler, turning a little on the line.
-        let sway = (self.seconds * 0.9).sin() as f32 * 0.35;
+        let [_, eye] = self.stands();
+        let toward = eye - hook;
+        let broadside = (-toward.z).atan2(toward.x);
+        let sway = (self.seconds * 0.9).sin() as f32 * 0.24;
         let fights = (1.0 - (self.game.since - 1.0) / 5.0).clamp(0.0, 1.0);
         let thrash = (self.seconds * 23.0).sin() as f32 * 0.16 * fights;
-        let hang = Quat::from_rotation_y(std::f32::consts::FRAC_PI_2 + sway)
+        let hang = Quat::from_rotation_y(broadside + std::f32::consts::PI + sway)
             * Quat::from_rotation_z(thrash)
             * Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2);
+        // Pivot around the hook so the mouth stays on the line as the tail swings.
+        let hung = hook - hang * Vec3::Z * (c.length * 0.49);
         let leap = Quat::from_rotation_y(-c.bearing + 0.8) * Quat::from_rotation_x(-0.5);
         (from.lerp(hung, ease) + over, leap.slerp(hang, ease))
     }
@@ -444,6 +451,8 @@ mod tests {
         };
         let (at, turn) = s.trophy(&c, &s.water());
         assert!((turn * Vec3::Z).y > 0.9, "nose up");
+        let mouth = at + turn * Vec3::Z * (c.length * 0.49);
+        assert!(mouth.distance(s.rod().tip() - Vec3::Y * 0.16) < 1e-5);
         let [_, eye] = s.stands();
         let [look, _] = s.looks();
         assert!((at - eye).normalize().dot(look) > 0.85, "in view");

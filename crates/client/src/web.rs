@@ -180,6 +180,7 @@ async fn run() -> Result<(), String> {
         Some("low") => Quality::Low,
         Some("medium") => Quality::Medium,
         Some("high") => Quality::High,
+        Some("ultra") => Quality::Ultra,
         // A browser with only WebGL2 is likely a television's.
         _ if js_sys::Reflect::has(&window().navigator(), &"gpu".into()).unwrap_or(false) => {
             Quality::High
@@ -324,8 +325,8 @@ impl App {
             self.mixer.play(&sound::breath(self.breaths.0), 1.0);
         }
         let size = self.gpu.size();
-        let (view, scene) = frame::build(&self.session, size);
-        self.gpu.set_ocean(Some(scene.ocean.clone()));
+        let (view, ocean, scene) = frame::build(&self.session, size);
+        self.gpu.set_ocean(Some(ocean));
         self.gpu.draw(&view, &scene.draw());
         self.pace(now, took);
         self.hud(now);
@@ -335,6 +336,7 @@ impl App {
     /// Draws more or less, as the frames come quickly or slowly.
     fn pace(&mut self, now: f64, took: f64) {
         let drawn = self.session.quality;
+        let previous = self.pace.samples;
         if document().hidden() {
             // It is hardly drawn at all then, which says nothing.
             self.pace.restart();
@@ -343,12 +345,15 @@ impl App {
         {
             self.session.quality = q;
         }
-        if self.perf && self.pace.each > 0.0 {
+        if self.perf && self.pace.samples != previous {
             let [w, h] = self.gpu.size();
             let (fps, triangles) = (1.0 / self.pace.each, self.gpu.triangles());
             self.text(
                 "perf",
-                format!("{fps:.0} fps · {drawn:?} · {w}×{h} · {triangles} triangles"),
+                format!(
+                    "{fps:.0} fps · p95 {:.1} ms · {drawn:?} · {w}×{h} · {triangles} triangles",
+                    self.pace.p95 * 1000.0
+                ),
             );
         }
     }

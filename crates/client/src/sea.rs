@@ -11,6 +11,7 @@ pub enum Quality {
     Low,
     Medium,
     High,
+    Ultra,
 }
 
 impl Quality {
@@ -22,7 +23,7 @@ impl Quality {
                 out: 190,
                 ripples: 4,
             },
-            Quality::High => Detail::FINE,
+            Quality::High | Quality::Ultra => Detail::FINE,
         }
     }
 
@@ -31,7 +32,8 @@ impl Quality {
         match self {
             Quality::Low => 960.0 * 540.0,
             Quality::Medium => 1440.0 * 810.0,
-            Quality::High => 2560.0 * 1440.0,
+            Quality::High => 1920.0 * 1080.0,
+            Quality::Ultra => 2560.0 * 1440.0,
         }
     }
 
@@ -40,6 +42,7 @@ impl Quality {
             Quality::Low => None,
             Quality::Medium => Some(Quality::Low),
             Quality::High => Some(Quality::Medium),
+            Quality::Ultra => Some(Quality::High),
         }
     }
 
@@ -47,7 +50,8 @@ impl Quality {
         match self {
             Quality::Low => Some(Quality::Medium),
             Quality::Medium => Some(Quality::High),
-            Quality::High => None,
+            Quality::High => Some(Quality::Ultra),
+            Quality::Ultra => None,
         }
     }
 }
@@ -68,17 +72,17 @@ const SWELL: [[f32; 5]; 9] = [
 
 /// The sea at `seconds`, with nothing in it.
 pub fn ocean(seconds: f64, detail: Detail) -> Ocean {
+    static WAVES: std::sync::LazyLock<[Wave; SWELL.len()]> = std::sync::LazyLock::new(|| {
+        SWELL.map(|[degrees, length, amplitude, gather, phase]| Wave {
+            way: Vec2::from_angle(degrees.to_radians()),
+            length,
+            amplitude,
+            gather,
+            phase,
+        })
+    });
     Ocean {
-        waves: SWELL
-            .iter()
-            .map(|&[degrees, length, amplitude, gather, phase]| Wave {
-                way: Vec2::from_angle(degrees.to_radians()),
-                length,
-                amplitude,
-                gather,
-                phase,
-            })
-            .collect(),
+        waves: WAVES.to_vec(),
         deep: [0.012, 0.05, 0.062],
         glow: [0.02, 0.125, 0.11],
         ripple: 1.0,

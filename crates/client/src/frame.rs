@@ -7,7 +7,9 @@ use lightrender::camera::NEAR;
 use lightrender::figure::Figure;
 use lightrender::ocean::Ocean;
 use lightrender::scene::along;
-use lightrender::{Environment, Instance, Material, ModelId, Placed, SceneDraw, Shape, Veil, View};
+use lightrender::{
+    Environment, Instance, Material, ModelId, Placed, PointLight, SceneDraw, Shape, Veil, View,
+};
 
 use crate::sea;
 use crate::session::{Session, smooth};
@@ -21,11 +23,11 @@ const CLOSE: f32 = 33.0;
 /// Everything a frame draws.
 #[derive(Clone, Debug)]
 pub struct Scene {
-    pub ocean: Ocean,
     instances: Vec<Instance>,
     models: Vec<Placed>,
     figures: Vec<Figure>,
     veils: Vec<Veil>,
+    fill: Option<PointLight>,
     env: Environment,
     seconds: f32,
 }
@@ -38,7 +40,7 @@ impl Scene {
             figures: &self.figures,
             wedges: &[],
             veils: &self.veils,
-            lights: &[],
+            lights: self.fill.as_slice(),
             env: self.env,
             seconds: self.seconds,
         }
@@ -60,7 +62,7 @@ fn model(model: ModelId, at: Vec3, turn: Quat, scale: f32) -> Placed {
 }
 
 /// `s` as seen on a screen `size` pixels across and down.
-pub fn build(s: &Session, size: [u32; 2]) -> (View, Scene) {
+pub fn build(s: &Session, size: [u32; 2]) -> (View, Ocean, Scene) {
     let [feet, eye] = s.stands();
     let [look, up] = s.looks();
     let [w, h] = size.map(|n| n.max(1) as f32);
@@ -87,6 +89,7 @@ pub fn build(s: &Session, size: [u32; 2]) -> (View, Scene) {
     rod.draw(s.crank, &mut instances, &mut models);
     let angler = tackle::angler(feet, s.bearing(), &rod, s.crank, &mut models);
 
+    let mut fill = None;
     match &s.game.phase {
         Phase::Ready => {
             // The float hangs from the tip.
@@ -124,6 +127,14 @@ pub fn build(s: &Session, size: [u32; 2]) -> (View, Scene) {
         }
         Phase::Landed(c) => {
             let (at, turn) = s.trophy(c, &ocean);
+            // Soft reflected light from the angler's side as the catch comes aboard.
+            let toward = (eye - at).normalize_or_zero();
+            fill = Some(PointLight {
+                pos: at + toward * 0.82 + Vec3::Y * 0.32 - toward.cross(Vec3::Y) * 0.22,
+                radius: 1.65,
+                color: [0.94, 0.97, 1.0],
+                intensity: 1.65 * smooth(s.game.since / crate::session::LIFTS),
+            });
             models.push(model(art::FISH[c.species as usize], at, turn, c.length));
             tackle::line(
                 &rod,
@@ -144,15 +155,15 @@ pub fn build(s: &Session, size: [u32; 2]) -> (View, Scene) {
     s.spray.draw(&mut instances);
     gulls(s.seconds, &mut veils);
     let scene = Scene {
-        ocean,
         instances,
         models,
         figures: vec![angler],
         veils,
+        fill,
         env: sea::environment(),
         seconds: s.seconds as f32,
     };
-    (view, scene)
+    (view, ocean, scene)
 }
 
 /// The float the bait hangs from, its middle at `at`.

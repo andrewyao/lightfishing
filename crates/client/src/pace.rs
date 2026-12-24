@@ -25,6 +25,9 @@ pub struct Pace {
     too_much: Option<Quality>,
     /// The middling frame of the last weighing.
     pub each: f64,
+    pub p95: f64,
+    /// Number of completed measurement windows.
+    pub samples: u64,
 }
 
 impl Pace {
@@ -50,6 +53,8 @@ impl Pace {
         // The middling one: a hitch or two says nothing.
         self.frames.sort_by(f64::total_cmp);
         self.each = self.frames[self.frames.len() / 2];
+        self.p95 = self.frames[(95 * self.frames.len()).div_ceil(100) - 1];
+        self.samples += 1;
         self.frames.clear();
         self.since = Some(now);
         self.slow = if self.each > SLOW { self.slow + 1 } else { 0 };
@@ -96,7 +101,29 @@ mod tests {
                 1.0 / 60.0
             }
         };
-        assert_eq!(draw(Quality::High, 60.0, hitches), (Quality::High, 0));
+        assert_eq!(draw(Quality::Ultra, 60.0, hitches), (Quality::Ultra, 0));
+    }
+
+    #[test]
+    fn measures_slow_frames_and_keeps_fine_water_at_1080p() {
+        let mut pace = Pace::default();
+        for i in 0..=250 {
+            pace.frame(
+                i as f64 / 50.0,
+                if i % 10 == 0 { 0.04 } else { 0.02 },
+                Quality::High,
+            );
+        }
+        assert_eq!((pace.samples, pace.each, pace.p95), (1, 0.02, 0.04));
+        let cost = |q, _| {
+            if q == Quality::Ultra {
+                0.04
+            } else {
+                1.0 / 60.0
+            }
+        };
+        assert_eq!(draw(Quality::Ultra, 60.0, cost), (Quality::High, 1));
+        assert_eq!(Quality::High.detail(), Quality::Ultra.detail());
     }
 
     #[test]
