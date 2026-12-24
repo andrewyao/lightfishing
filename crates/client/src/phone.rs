@@ -89,14 +89,20 @@ const ONE_WAY: f32 = 0.8;
 const FASTEST: f32 = 2.5;
 
 /// The rod goes this much farther round than the phone does.
-const GAIN: f32 = 1.35;
+pub(crate) const GAIN: f32 = 1.35;
 /// Seconds the heading is smoothed over, and while reeling, so that the
 /// circles don't swing the rod about.
 const SMOOTH: f32 = 0.06;
 const SMOOTH_REELING: f32 = 0.42;
 /// Seconds over which straight ahead drifts to where the phone is held,
-/// between fish: a phone's idea of north wanders.
-const RECENTRE: f32 = 7.0;
+/// between fish: a phone's idea of north wanders. Held farther off than
+/// `ASTRAY`, in radians, it is pointed there on purpose.
+const RECENTRE: f32 = 20.0;
+const ASTRAY: f32 = 0.12;
+/// How much of its length must lie level for its compass to count at all,
+/// and to count in full. Steeper, the least sideways lean turns the compass
+/// a long way, and tipping past upright turns it about.
+const LEVEL: [f32; 2] = [0.35, 0.5];
 /// Seconds of readings kept.
 const KEPT: f64 = 1.2;
 
@@ -167,6 +173,9 @@ pub struct Phone {
     pub wants: Wants,
     /// Which way round the screen is, in radians; `None` until aimed.
     straight: Option<f32>,
+    /// How it was last held, and which way round that faces, in radians.
+    held: Quat,
+    facing: f32,
     been: VecDeque<Point>,
     making: Option<Making>,
     made: Option<Made>,
@@ -197,7 +206,7 @@ impl Phone {
         if p.tip.truncate().length() < 0.3 {
             return false;
         }
-        self.straight = Some(p.round);
+        self.straight = Some(self.facing);
         self.heading = 0.0;
         true
     }
@@ -260,16 +269,13 @@ impl Phone {
             round,
             push: held * Vec3::from(r.pushed),
         };
+        self.face(held, compass, last.is_none());
         self.been.push_back(point);
         while self.been.front().is_some_and(|p| p.at < r.at - KEPT) {
             self.been.pop_front();
         }
         let Some(last) = last else {
             self.up = point.up;
-            if let Some(s) = self.straight {
-                // Another page's readings may count whole turns otherwise.
-                self.straight = Some(round + short(s - round));
-            }
             return None;
         };
         let dt = (point.at - last.at) as f32;
@@ -284,13 +290,33 @@ impl Phone {
         let ease = 1.0 - (-dt / over).exp();
         self.up += (point.up - self.up) * ease;
         if let Some(straight) = self.straight {
-            if self.wants == Wants::Cast {
+            let off = short(self.facing - straight);
+            if self.wants == Wants::Cast && off.abs() < ASTRAY {
                 let drift = 1.0 - (-dt / RECENTRE).exp();
-                self.straight = Some(straight + (round - straight) * drift);
+                self.straight = Some(straight + off * drift);
             }
-            self.heading += ((round - straight) * GAIN - self.heading) * ease;
+            self.heading += (off * GAIN - self.heading) * ease;
         }
         flick
+    }
+
+    /// Follows which way round it faces: by how it turns about the upright,
+    /// and by its compass when that can be trusted.
+    fn face(&mut self, held: Quat, compass: f32, first: bool) {
+        // Past upright its screen faces down and its top points behind.
+        let over = (held * Vec3::Z).z < 0.0;
+        if first {
+            self.facing = compass + if over { PI } else { 0.0 };
+        } else {
+            let turn = held * self.held.inverse();
+            self.facing -= short(2.0 * turn.z.atan2(turn.w));
+            if !over {
+                let level = (held * Vec3::Y).truncate().length();
+                let trust = ((level - LEVEL[0]) / (LEVEL[1] - LEVEL[0])).clamp(0.0, 1.0);
+                self.facing += short(compass - self.facing) * trust;
+            }
+        }
+        self.held = held;
     }
 
     /// Follows the circles, if it is making any.
@@ -503,6 +529,20 @@ mod tests {
                 .wrapping_mul(1_664_525)
                 .wrapping_add(1_013_904_223);
             (self.jitter >> 16) as f32 / 65536.0 - 0.5
+        }
+
+        /// One reading, `steep` and leaned `lean` to the right, not turned.
+        fn leans(&mut self, steep: f32, lean: f32) {
+            let held = Quat::from_rotation_z(-self.screen.to_radians())
+                * Quat::from_rotation_y(lean)
+                * Quat::from_rotation_x(steep);
+            let (alpha, beta, gamma) = held.to_euler(glam::EulerRot::ZXY);
+            self.flicks.extend(self.phone.read(Reading {
+                at: self.t,
+                turned: [alpha, beta, gamma].map(f32::to_degrees),
+                pushed: [0.0; 3],
+            }));
+            self.t += FRAME;
         }
 
         /// Moves as `path` says for `secs`, given the seconds since.
@@ -720,17 +760,72 @@ mod tests {
     }
 
     #[test]
-    fn straight_ahead_drifts_back_between_fish_and_holds_in_a_fight() {
-        for (wants, stays) in [(Wants::Cast, false), (Wants::Either, true)] {
+    fn a_rod_held_to_the_side_before_a_cast_stays_there() {
+        for wants in [Wants::Cast, Wants::Either] {
             let mut h = Hand::new(wants);
             h.moves(25.0, |t| At {
                 round: 0.3 * ease(t),
                 ..held()
             });
             let heading = h.phone.heading();
-            assert_eq!((heading - 0.3 * GAIN).abs() < 0.03, stays, "{heading}");
-            assert_eq!(heading.abs() < 0.03, !stays, "{heading}");
+            assert!((heading - 0.3 * GAIN).abs() < 0.03, "{wants:?} {heading}");
         }
+    }
+
+    #[test]
+    fn a_wandering_compass_is_followed_between_fish_only() {
+        for (wants, follows) in [(Wants::Cast, true), (Wants::Either, false)] {
+            let mut h = Hand::new(wants);
+            h.moves(120.0, |t| At {
+                round: 0.3 * t / 120.0,
+                ..held()
+            });
+            let heading = h.phone.heading().abs();
+            assert_eq!(heading < 0.1, follows, "{wants:?} {heading}");
+        }
+    }
+
+    #[test]
+    fn pulled_back_past_upright_the_rod_stays_on_its_side() {
+        for round in [-0.6, 0.0, 0.2] {
+            let mut h = Hand::new(Wants::Either);
+            h.moves(0.5, |t| At {
+                round: round * ease(t / 0.4),
+                ..held()
+            });
+            for _ in 0..60 {
+                let from = h.t;
+                h.moves(FRAME, |t| At {
+                    round,
+                    up: 0.5 + 1.4 * (((from - 5.5) as f32 + t) * PI).sin().abs(),
+                    ..At::default()
+                });
+                let off = h.phone.heading() - round * GAIN;
+                assert!(off.abs() < 0.1, "{round}: {off}");
+            }
+            h.moves(1.0, |_| At { round, ..held() });
+            let off = h.phone.heading() - round * GAIN;
+            assert!(off.abs() < 0.03, "{round}: {off}");
+        }
+    }
+
+    #[test]
+    fn held_steeply_a_small_lean_does_not_fling_the_rod() {
+        let (steep, lean) = (75f32.to_radians(), 10f32.to_radians());
+        let mut h = Hand::new(Wants::Either);
+        h.moves(0.5, |t| At {
+            up: 0.5 + (steep - 0.5) * ease(t / 0.4),
+            ..At::default()
+        });
+        for _ in 0..60 {
+            h.leans(steep, 0.0);
+        }
+        let from = h.phone.heading();
+        for i in 0..60 {
+            h.leans(steep, lean * ease(i as f32 / 30.0));
+        }
+        let swung = (h.phone.heading() - from).abs().to_degrees();
+        assert!(swung < 10.0, "{swung}");
     }
 
     #[test]

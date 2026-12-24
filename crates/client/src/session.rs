@@ -18,6 +18,9 @@ const STANDS: Vec3 = Vec3::new(0.0, 0.06, -0.25);
 const TAKES: f32 = 0.32;
 /// Seconds it takes a landed fish to come out of the water and hang.
 pub(crate) const LIFTS: f32 = 1.5;
+/// How much of the rod's turn the eye turns with before a bite: as much as
+/// leaves the rod going across the screen just as far as the phone turns.
+const FOLLOWS: f32 = 1.0 - 1.0 / crate::phone::GAIN;
 /// A fish this near the surface is drawn: its back may show.
 const SHOWS: f32 = 0.9;
 /// And this near, it is a dark shape under it.
@@ -162,11 +165,11 @@ impl Session {
 
         let to = match &self.game.phase {
             Phase::Ready => Look {
-                bearing: self.heading * 0.55,
+                bearing: self.heading * FOLLOWS,
                 up: -0.11,
             },
             Phase::Casting { bearing, .. } | Phase::Waiting { bearing, .. } => Look {
-                bearing: bearing * 0.75 + self.heading * 0.12,
+                bearing: bearing * 0.3 + self.heading * FOLLOWS,
                 up: -0.12,
             },
             Phase::Hooked(f) => Look {
@@ -432,6 +435,28 @@ mod tests {
             cues.extend(s.tick(1.0 / 60.0));
         }
         cues
+    }
+
+    #[test]
+    fn the_rod_crosses_the_screen_as_far_as_the_phone_turns() {
+        for cast in [false, true] {
+            let mut s = session();
+            if cast {
+                s.flick(Flick::Forward(0.6));
+            }
+            let mut shown = |turned: f32| {
+                s.held.heading = turned * crate::phone::GAIN;
+                for _ in 0..180 {
+                    s.follow(1.0 / 60.0, &s.water(), &mut Vec::new());
+                }
+                s.heading - s.look.bearing
+            };
+            let straight = shown(0.0);
+            for turned in [-0.5, 0.2, 0.5] {
+                let across = shown(turned) - straight;
+                assert!((across - turned).abs() < 0.01, "{cast} {turned}: {across}");
+            }
+        }
     }
 
     #[test]
